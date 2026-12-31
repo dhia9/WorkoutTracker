@@ -1,122 +1,170 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
+import './index.css'
+import { useState, useEffect } from 'react'
+import { createClient, type User } from '@supabase/supabase-js'
+
+const supabase = createClient(
+  import.meta.env.VITE_SUPABASE_URL,
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
+)
+
+export default function App() {
+  const [loading, setLoading] = useState<boolean>(false)
+  const [email, setEmail] = useState<string>('')
+  const [user, setUser] = useState<User | null>(null)
+
+  const params = new URLSearchParams(window.location.search)
+  const hasTokenHash = params.get('token_hash')
+
+  const [verifying, setVerifying] = useState<boolean>(
+    !!hasTokenHash
+  )
+  const [authError, setAuthError] = useState<string | null>(null)
+  const [authSuccess, setAuthSuccess] = useState<boolean>(false)
+
+  useEffect(() => {
+    const verifyMagicLink = async () => {
+      const params = new URLSearchParams(window.location.search)
+      const token_hash = params.get('token_hash')
+      const type = params.get('type')
+
+      if (token_hash) {
+        const { error } = await supabase.auth.verifyOtp({
+          token_hash,
+          type: type === 'magiclink' ? 'magiclink' : 'email',
+        })
+
+        if (error) {
+          setAuthError(error.message)
+        } else {
+          setAuthSuccess(true)
+          window.history.replaceState({}, document.title, '/')
+        }
+
+        setVerifying(false)
+      }
+    }
+
+    const initializeAuth = async () => {
+      await verifyMagicLink()
+
+      const { data: { user } } = await supabase.auth.getUser()
+      setUser(user)
+    }
+
+    initializeAuth()
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null)
+    })
+
+    return () => subscription.unsubscribe()
+  }, [])
+
+  const handleLogin = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault()
+    setLoading(true)
+
+    try {
+      const { error } = await supabase.auth.signInWithOtp({
+        email,
+        options: {
+          emailRedirectTo: window.location.origin,
+        },
+      })
+
+      if (error) {
+        setAuthError(error.message)
+      } else {
+        alert('Check your email for the login link!')
+      }
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleLogout = async () => {
+    const { error } = await supabase.auth.signOut()
+
+    if (error) {
+      setAuthError(error.message)
+      return
+    }
+
+    setUser(null)
+    setAuthSuccess(false)
+  }
+
+  if (verifying) {
+    return (
+      <div>
+        <h1>Authentication</h1>
+        <p>Confirming your magic link...</p>
+        <p>Loading...</p>
+      </div>
+    )
+  }
+
+  if (authError) {
+    return (
+      <div>
+        <h1>Authentication</h1>
+        <p>✗ Authentication failed</p>
+        <p>{authError}</p>
+        <button
+          onClick={() => {
+            setAuthError(null)
+            window.history.replaceState({}, document.title, '/')
+          }}
+        >
+          Return to login
+        </button>
+      </div>
+    )
+  }
+
+  if (authSuccess && !user) {
+    return (
+      <div>
+        <h1>Authentication</h1>
+        <p>✓ Authentication successful!</p>
+        <p>Loading your account...</p>
+      </div>
+    )
+  }
+
+  if (user) {
+    return (
+      <div>
+        <h1>Welcome!</h1>
+        <p>You are logged in as: {user.email}</p>
+        <button onClick={handleLogout}>Sign Out</button>
+      </div>
+    )
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
+    <div>
+      <h1>Supabase + React + TypeScript</h1>
+      <p>Sign in via magic link with your email below</p>
+
+      <form onSubmit={handleLogin}>
+        <input
+          type="email"
+          placeholder="Your email"
+          value={email}
+          required
+          onChange={(e) => setEmail(e.target.value)}
+        />
+
+        <button disabled={loading}>
+          {loading ? 'Loading...' : 'Send magic link'}
         </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      </form>
+    </div>
   )
 }
-
-export default App
